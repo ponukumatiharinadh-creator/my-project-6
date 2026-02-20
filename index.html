@@ -1,0 +1,236 @@
+package com.example.submanager
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Telephony
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            SubManagerApp(this)
+        }
+    }
+}
+
+@Composable
+fun SubManagerApp(activity: MainActivity) {
+
+    var screen by remember { mutableStateOf("language") }
+    var totalSpent by remember { mutableStateOf(0.0) }
+    var smsAllowed by remember { mutableStateOf(false) }
+
+    val gradient = Brush.verticalGradient(
+        colors = listOf(Color(0xFF0F2027), Color(0xFF203A43), Color(0xFF2C5364))
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(gradient)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+
+            when (screen) {
+
+                "language" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+                    Title("Select Language")
+
+                    Spacer(Modifier.height(20.dp))
+
+                    Button(onClick = { screen = "salutation" }) {
+                        Text("English")
+                    }
+
+                    Button(onClick = { screen = "salutation" }) {
+                        Text("Telugu")
+                    }
+                }
+
+                "salutation" -> {
+                    LaunchedEffect(Unit) {
+                        kotlinx.coroutines.delay(1000)
+                        screen = "apps"
+                    }
+                    Title("Welcome to SubManager")
+                }
+
+                "apps" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+                    Title("Select Subscription Apps")
+
+                    AppBox("Netflix")
+                    AppBox("Spotify")
+                    AppBox("Amazon Prime")
+
+                    Spacer(Modifier.height(20.dp))
+
+                    Button(onClick = { screen = "permission" }) {
+                        Text("Proceed")
+                    }
+                }
+
+                "permission" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+                    Title("Allow SMS Permission")
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Button(onClick = {
+                        ActivityCompat.requestPermissions(
+                            activity,
+                            arrayOf(Manifest.permission.READ_SMS),
+                            101
+                        )
+                        smsAllowed = true
+                    }) {
+                        Text("Allow")
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Button(onClick = { screen = "home" }) {
+                        Text("Skip (Demo)")
+                    }
+                }
+
+                "home" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+                    Title("Home")
+
+                    Spacer(Modifier.height(20.dp))
+
+                    Button(onClick = { screen = "expenditure" }) {
+                        Text("Expenditure")
+                    }
+
+                    Button(onClick = { screen = "plans" }) {
+                        Text("Existing Plans")
+                    }
+
+                    Button(onClick = { screen = "reminders" }) {
+                        Text("Reminders")
+                    }
+                }
+
+                "expenditure" -> {
+
+                    LaunchedEffect(Unit) {
+                        totalSpent = readSubscriptionPayments(activity)
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+                        Title("Total Subscription Spend")
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Text(
+                            "₹ %.2f".format(totalSpent),
+                            fontSize = 32.sp,
+                            color = Color(0xFFFFD54F)
+                        )
+
+                        Spacer(Modifier.height(20.dp))
+
+                        Button(onClick = { screen = "home" }) {
+                            Text("Back")
+                        }
+                    }
+                }
+
+                else -> Title("Coming Soon")
+            }
+        }
+    }
+}
+
+@Composable
+fun Title(text: String) {
+    Text(text, fontSize = 26.sp, color = Color.White)
+}
+
+@Composable
+fun AppBox(name: String) {
+
+    Card(
+        modifier = Modifier
+            .padding(8.dp)
+            .fillMaxWidth(0.8f)
+            .clickable { },
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Box(
+            modifier = Modifier.padding(20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("$name    +", fontSize = 20.sp)
+        }
+    }
+}
+
+suspend fun readSubscriptionPayments(activity: MainActivity): Double {
+
+    return withContext(Dispatchers.IO) {
+
+        var total = 0.0
+
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_SMS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return@withContext 0.0
+        }
+
+        val uri: Uri = Telephony.Sms.Inbox.CONTENT_URI
+        val cursor = activity.contentResolver.query(uri, null, null, null, null)
+
+        cursor?.use {
+
+            while (it.moveToNext()) {
+
+                val body =
+                    it.getString(it.getColumnIndexOrThrow(Telephony.Sms.BODY))
+
+                if (body.contains("Netflix", true)
+                    || body.contains("Spotify", true)
+                    || body.contains("Amazon", true)
+                ) {
+                    total += extractAmount(body)
+                }
+            }
+        }
+
+        total
+    }
+}
+
+fun extractAmount(message: String): Double {
+
+    val regex = Regex("""Rs\.?\s?(\d+)""")
+    val match = regex.find(message)
+
+    return match?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+}
